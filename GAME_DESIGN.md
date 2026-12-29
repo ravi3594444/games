@@ -58,4 +58,4 @@ Four journal pages: on the cabin table; near the cliff foot on the east bank; ac
 **Ending:** debt paid, sawmill built and all four pages found. Play continues afterwards.
 
 ## Ideas not yet built
-Animals, hunting, night wolves, weather, seasons, a real first-snow deadline, character models, free-form wall and floor building, tool durability, storage chests.
+Hunting, night wolves, weather, seasons, a real first-snow deadline, free-form wall and floor building, tool durability.
