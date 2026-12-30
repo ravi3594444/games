@@ -6,7 +6,7 @@ import { sfx } from '../game/audio.js';
 import { award } from './progression.js';
 import { addTrauma, hurtFlash } from './fx.js';
 import { cabinWorld } from '../world/cabin.js';
-import { near, nearFire } from '../game/physics.js';
+import { near, nearFire } from '../physics/collision.js';
 
 export const gearIn = (slot) => {
   const g = G.S.gear[slot];

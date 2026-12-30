@@ -1,0 +1,32 @@
+{
+ "Fast lake": {
+  "calls": 618,
+  "tris": 1946526,
+  "swms": 5493
+ },
+ "Fast cabin": {
+  "calls": 441,
+  "tris": 1288618,
+  "swms": 4371
+ },
+ "Balanced lake": {
+  "calls": 811,
+  "tris": 2530430,
+  "swms": 7450
+ },
+ "Balanced cabin": {
+  "calls": 592,
+  "tris": 1834601,
+  "swms": 6095
+ },
+ "Sharp lake": {
+  "calls": 1165,
+  "tris": 3733360,
+  "swms": 13889
+ },
+ "Sharp cabin": {
+  "calls": 879,
+  "tris": 2915045,
+  "swms": 12798
+ }
+}

@@ -18,7 +18,7 @@ import { survivalMenu } from '../systems/menu.js';
 import { lootInteractions, dropPack } from '../systems/loot.js';
 import { siege, nearestThreat, isHordeDay, clearEnemies, resetSiege } from '../systems/enemies.js';
 import { rollTasks, award } from '../systems/progression.js';
-import { near } from './physics.js';
+import { near } from '../physics/collision.js';
 import { finishSite, nearestPlaced, placedObjects, setGate, repair, repairCost, maxHp } from './build.js';
 import { gatherFiber, regrowTree, restoreBoulder } from './harvest.js';
 import { leaveTruck } from './delivery.js';

@@ -11,7 +11,7 @@ import { survivalMenu, setPlacer } from '../systems/menu.js';
 import { quickHeal, quickEat } from '../systems/inventory.js';
 import { toggleMap } from '../systems/minimap.js';
 import { BUILDS } from '../world/structures.js';
-import { motion } from './physics.js';
+import { motion } from '../physics/player.js';
 import { playerId, switchPlayer, flushCloudSave } from '../systems/cloud.js';
 import { deleteCloudSave } from '../systems/cloud.js';
 import { findInteraction } from './interact.js';

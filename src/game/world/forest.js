@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { rng, fbm } from '../core/helpers.js';
 import { CABIN, RIVER, ROAD, BRIDGE, segDist, shoreDist, H, slopeAt, onCliff } from './land.js';
 import { scene } from '../core/renderer.js';
-import { TX, branchTexture } from '../render/textures.js';
-import { foliageMat } from '../render/materials.js';
+import { TX, HIRES, branchTexture } from '../render/textures.js';
+import { foliageMat, swayTrunk } from '../render/materials.js';
 import { crowds } from './spots.js';
 import { spruceGeo, trunkGeo } from './vegetationGeo.js';
 import { quality } from '../render/post.js';
+import { addContact } from './contact.js';
 
 /* ===================== 9. forest (instanced, chunked, LOD) ===================== */
 const trees = [],
@@ -35,8 +36,8 @@ function treeAllowed(x, z) {
 let spruceSets, TRUNK, leafMat, trunkMat, branchTex;
 function buildForest() {
   branchTex = branchTexture();
-  leafMat = foliageMat({ map: branchTex, color: 0xd6e0c8, roughness: 0.82 }, { wind: 0.0016, sss: 1.1, cut: true, key: 'leaf' });
-  trunkMat = new THREE.MeshStandardMaterial({ map: TX.bark, roughness: 1 });
+  leafMat = foliageMat({ map: branchTex, color: 0xd6e0c8, roughness: 0.82 }, { wind: 0.0028, sss: 1.1, cut: true, tree: true, key: 'leaf' });
+  trunkMat = swayTrunk(new THREE.MeshStandardMaterial({ map: TX.bark, roughness: 1, bumpMap: HIRES ? TX.bark : null, bumpScale: 4 }));
   spruceSets = [11, 23, 37].map((s) => [0, 1, 2].map((l) => spruceGeo(s, l)));
   TRUNK = trunkGeo();
   const thinTrunk = trunkGeo(5, 1);
@@ -107,7 +108,11 @@ function buildForest() {
       cell.meshes.push({ l, f, tr });
     }
   }
-  for (const t of trees) if (!t.far) t.col = addCollider(t.x, t.z, 0.3 * t.s + 0.08, t);
+  for (const t of trees) {
+    if (t.far) continue;
+    t.col = addCollider(t.x, t.z, 0.3 * t.s + 0.08, t);
+    addContact(t.x, t.z, 1.15 * t.s, 0.55);
+  }
 }
 function showLOD(cell, near) {
   for (const m of cell.meshes) {

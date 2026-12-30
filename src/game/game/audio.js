@@ -2,6 +2,7 @@
 import { camera } from '../core/renderer.js';
 import { FALL } from '../world/land.js';
 import { clamp } from '../core/helpers.js';
+import { wind } from '../world/wind.js';
 
 let AC, master, noiseBuf, fallGain, windGain, cricketGain, fireGain;
 
@@ -74,7 +75,8 @@ export function updateAmbient(t, day, indoor, fireNear) {
   const muffle = indoor ? 0.35 : 1;
   const set = (g, v) => g.gain.setTargetAtTime(v, AC.currentTime, 0.2);
   set(fallGain, clamp(1.1 / (1 + (d * d) / 700), 0.02, 0.5) * muffle);
-  set(windGain, (0.05 + 0.035 * Math.sin(t * 0.21) + 0.02 * Math.sin(t * 0.57)) * muffle);
+  // the same wind that bends the grass
+  set(windGain, (0.012 + 0.055 * wind.strength) * muffle);
   set(cricketGain, day < 0.4 ? 0.006 * muffle * (Math.sin(t * 2.1) > -0.3 ? 1 : 0.2) : 0);
   set(fireGain, fireNear ? (Math.random() < 0.08 ? 0.35 : 0.025) : 0);
 }

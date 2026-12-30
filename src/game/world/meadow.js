@@ -1,14 +1,16 @@
+import { uDetail } from '../core/renderer.js';
 import * as THREE from 'three';
 import { rng, fbm, smooth } from '../core/helpers.js';
 import { CABIN, DOCK, FALL, ROAD, segDist, shoreDist, H, slopeAt, onCliff } from './land.js';
 import { scene } from '../core/renderer.js';
-import { rgb, TX, cutoutTexture } from '../render/textures.js';
+import { rgb, TX, HIRES, cutoutTexture } from '../render/textures.js';
 import { foliageMat } from '../render/materials.js';
 import { Builder, M } from '../render/builder.js';
 import { geoFrom, Mesher, col, grassGeo, flowerGeo, rockGeo } from './vegetationGeo.js';
 import { dummy, addCollider } from './forest.js';
 import { BUSH_SPOTS, MUSHROOM_SPOTS, BOULDER_SPOTS } from './spots.js';
 import { quality } from '../render/post.js';
+import { addContact } from './contact.js';
 
 /* ===================== 10. meadow, flowers, stones ===================== */
 let grassGeos, flowerGeos, grassMat, flowerMat;
@@ -107,13 +109,30 @@ function updateMeadow(px, pz) {
   }
 }
 const boulders = [];
+/* the foot of a rock sits in its own shade (rock geometry has radius 1, so height is in object units) */
+function grounded(m) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uDetail = uDetail;
+    s.vertexShader =
+      'attribute float aWear; varying float vFoot; varying float vWear;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFoot=position.y; vWear=aWear;');
+    s.fragmentShader =
+      'varying float vFoot; varying float vWear; uniform float uDetail;\n' +
+      s.fragmentShader.replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\n diffuseColor.rgb*=mix(0.42,1.0,smoothstep(-0.3,0.45,vFoot));\n diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*1.9+0.025, vWear*uDetail*smoothstep(-0.1,0.3,vFoot));',
+      );
+  };
+  m.customProgramCacheKey = () => 'grounded';
+  return m;
+}
 const sizeCasts = (s) => s > 0.24;
 function buildStones() {
   const geos = [1, 2].map((s) => rockGeo(s, 1)),
     r = rng(808),
     cells = new Map(),
     c = new THREE.Color();
-  const mat = new THREE.MeshStandardMaterial({ map: TX.stone, roughness: 0.9 });
+  const mat = grounded(new THREE.MeshStandardMaterial({ map: TX.stone, roughness: 0.9, bumpMap: HIRES ? TX.stone : null, bumpScale: 3 }));
   const add = (x, z, s) => {
     const y = H(x, z),
       v = (r() * 2) | 0,
@@ -160,7 +179,7 @@ function buildStones() {
   }
   /* big boulders that can be mined */
   const big = [rockGeo(9, 4), rockGeo(15, 4), rockGeo(21, 4)],
-    boulderMat = new THREE.MeshStandardMaterial({ map: TX.stone, color: 0xb4aa9c, roughness: 0.92 });
+    boulderMat = grounded(new THREE.MeshStandardMaterial({ map: TX.stone, color: 0xb4aa9c, roughness: 0.92, bumpMap: HIRES ? TX.stone : null, bumpScale: 3.5 }));
   const spots = BOULDER_SPOTS;
   spots.forEach(([x, z], i) => {
     const s = 0.75 + r() * 0.55,
@@ -172,6 +191,7 @@ function buildStones() {
     scene.add(m);
     const b = { id: i, x, z, s, mesh: m, hp: 4, alive: true };
     b.col = addCollider(x, z, s * 0.85, b);
+    addContact(x, z, s * 1.55, 0.62, 'boulder' + i);
     boulders.push(b);
   });
 }
@@ -244,6 +264,7 @@ function buildUndergrowth() {
   const spots = BUSH_SPOTS;
   spots.forEach(([x, z], i) => {
     if (H(x, z) < 0.35) return;
+    addContact(x, z, 1.0, 0.45);
     const g = new THREE.Group();
     g.position.set(x, H(x, z) - 0.04, z);
     const s = 0.9 + r() * 0.6;

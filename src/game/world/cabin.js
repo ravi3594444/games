@@ -1,3 +1,4 @@
+import { addContactRect, contactPlane } from './contact.js';
 import * as THREE from 'three';
 import { lerp, rng } from '../core/helpers.js';
 import { CABIN, DOCK } from './land.js';
@@ -296,6 +297,9 @@ function buildCabin() {
   b.box(M.trim, 0.16, 0.04, 0.16, 2.45, 0.945, 1.98, 0, 0.2, 0);
   b.box(M.metal, 0.2, 0.12, 0.14, 2.8, 0.98, 1.9);
   cabin.add(b.build());
+  const underChest = contactPlane(1.45, 1.05, 0.55);
+  underChest.position.set(2.5, 0.018, 0.95);
+  cabin.add(underChest);
   /* swinging door */
   door = new THREE.Group();
   door.position.set(-0.6, 0, HD);
@@ -310,12 +314,17 @@ function buildCabin() {
   door.add(d.build());
   cabin.add(door);
   for (const [lx, ly, lz, color, power, range, flicker] of [
-    [0.6, 1.95, 0.2, 0xffbf7c, 10, 10, 0.02],
-    [-1.9, 0.7, 0.7, 0xff7a2a, 4, 6, 0.1],
+    [0.6, 1.95, 0.2, 0xffae5c, 12, 10, 0.03],
+    [-1.9, 0.7, 0.7, 0xff6a1c, 5.5, 6, 0.14],
   ]) {
     const [wx, wz] = cabinWorld(lx, lz);
     addEmitter(wx, CABIN.floor + ly, wz, color, power, range, flicker);
   }
+  {
+    const [wx, wz] = cabinWorld(0.4, 3.6);
+    porchLight = addEmitter(wx, CABIN.floor + 1.5, wz, 0xff9a40, 7, 9, 0.04);
+  }
+  addContactRect(cabinWorld, -3.5, 3.5, -2.7, 4.4, 1.6, 0.6);
   /* collision boxes, cabin space: x0,x1,z0,z1 */
   walls.push(
     [-HW - 0.2, HW + 0.2, -HD - 0.2, -HD + 0.15],
@@ -354,6 +363,11 @@ function buildCabin() {
   }
 }
 const lampPos = [];
+let porchLight;
+/* only lit after dark; an emitter, so it borrows one of the pooled lights and adds none */
+export function setPorch(night) {
+  if (porchLight) porchLight.on = night;
+}
 function lantern(b, x, y, z) {
   b.box(M.metal, 0.26, 0.04, 0.26, x, y, z);
   b.box(M.lamp, 0.14, 0.22, 0.14, x, y + 0.14, z);
@@ -403,7 +417,7 @@ function buildDock() {
     lampPos.push([x, y + 1.65, zz]);
   }
   scene.add(b.build());
-  for (const [x, yy, zz] of lampPos) addEmitter(x, yy, zz, 0xff9035, 6, 11, 0.03);
+  for (const [x, yy, zz] of lampPos) addEmitter(x, yy, zz, 0xff842a, 8, 12, 0.05);
   /* rowboat */
   const boat = new Builder(),
     NS = 18;

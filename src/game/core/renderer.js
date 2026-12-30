@@ -15,7 +15,9 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.16, 2600);
 camera.layers.enable(1);
 scene.add(camera);
 const SUN = new THREE.Vector3(-0.74, 0.31, -0.56).normalize();
+// 0 on the Fast preset: shaders skip their extra detail without recompiling anything
+const uDetail = { value: 1 };
 const uTime = { value: 0 },
   uSunDir = { value: SUN };
 
-export { canvas, renderer, MAXA, scene, camera, SUN, uTime, uSunDir };
+export { canvas, renderer, MAXA, scene, camera, SUN, uTime, uSunDir, uDetail };

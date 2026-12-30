@@ -37,6 +37,10 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "vite.config.ts",
+    "src/main.tsx",
+    "src/App.tsx",
+    "src/utils/cn.ts"
   ]
 }

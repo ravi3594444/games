@@ -7,7 +7,7 @@ import { addCollider } from '../world/forest.js';
 import { BUILDS, SITES, structure, siteMarks } from '../world/structures.js';
 import { addEmitter, removeEmitter } from '../render/lights.js';
 import { player, save } from './state.js';
-import { groundAt } from './physics.js';
+import { groundAt } from '../physics/collision.js';
 import { canPay, pay, toast } from './ui.js';
 import { sfx } from './audio.js';
 import { award } from '../systems/progression.js';

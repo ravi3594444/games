@@ -5,17 +5,21 @@
 import * as THREE from 'three';
 import { G } from '../core/G.js';
 import { clamp, $ } from '../core/helpers.js';
-import { scene, camera } from '../core/renderer.js';
-import { H, CABIN, onCliff } from '../world/land.js';
+import { scene, camera, uDetail } from '../core/renderer.js';
+import { H, CABIN } from '../world/land.js';
 import { cabinWorld, cabinLocal } from '../world/cabin.js';
 import { colliders } from '../world/forest.js';
 import { deer } from '../world/wildlife.js';
 import { player, save } from '../game/state.js';
-import { groundAt, collideCircle, walkable, motion } from '../game/physics.js';
+import { groundAt, collideCircle, walkable } from '../physics/collision.js';
+import { motion } from '../physics/player.js';
+import { separate, hitStagger } from '../physics/creatures.js';
+import { footfall } from '../physics/ground.js';
+import { addArrow, setArrowTargets } from '../physics/arrows.js';
 import { sfx } from '../game/audio.js';
 import { toast } from '../game/ui.js';
 import { placedObjects, damagePlaced } from '../game/build.js';
-import { burst } from '../game/harvest.js';
+import { burst } from '../physics/debris.js';
 import { M } from '../render/builder.js';
 import { roll, listLoot } from '../content/items.js';
 import { assets, MAT, CREATURE, creatureMaterial } from './assets.js';
@@ -386,6 +390,7 @@ export function damage(e, amount, fx = 0, fz = 0, head = false) {
   e.stagger = big ? 0.08 : 0.28;
   e.kx = fx * (big ? 1.2 : 4);
   e.kz = fz * (big ? 1.2 : 4);
+  if (uDetail.value > 0.5) hitStagger(e, amount, fx, fz, head);
   if (e.state === 'wander') e.state = 'chase';
   const y = e.root.position.y + e.def.height * 0.75;
   damageNumber(e.x, y + 0.2, e.z, (head ? '✦ ' : '') + Math.round(amount), head ? 'crit' : '');
@@ -484,7 +489,6 @@ export function fireShot(dmg) {
   }
 }
 
-const arrows = [];
 const UP = new THREE.Vector3(0, 1, 0),
   dir = new THREE.Vector3();
 
@@ -496,76 +500,8 @@ export function fireArrow(dmg) {
   mesh.position.set(p.x + dir.x * 0.5, p.y - 0.1 + dir.y * 0.5, p.z + dir.z * 0.5);
   mesh.quaternion.setFromUnitVectors(UP, dir);
   scene.add(mesh);
-  arrows.push({ mesh, v: dir.clone().multiplyScalar(42).add(new THREE.Vector3(0, 1.1, 0)), dmg, t: 0, stuck: false });
+  addArrow(mesh, dir.clone().multiplyScalar(42).add(new THREE.Vector3(0, 1.1, 0)), dmg);
   sfx('bow');
-}
-
-function stopArrow(a, i, keep) {
-  if (keep) {
-    a.stuck = true;
-    a.t = 0;
-  } else {
-    scene.remove(a.mesh);
-    arrows.splice(i, 1);
-  }
-}
-
-function updateArrows(dt) {
-  for (let i = arrows.length - 1; i >= 0; i--) {
-    const a = arrows[i],
-      p = a.mesh.position;
-    a.t += dt;
-    if (a.stuck) {
-      if (Math.hypot(p.x - player.x, p.z - player.z) < 1.4 && a.t > 0.4) {
-        G.S.inv.arrow++;
-        sfx('pluck');
-        stopArrow(a, i, false);
-      } else if (a.t > 25) stopArrow(a, i, false);
-      continue;
-    }
-    if (a.t > 4) {
-      stopArrow(a, i, false);
-      continue;
-    }
-    a.v.y -= 9.8 * dt;
-    const n = Math.ceil((a.v.length() * dt) / 0.25);
-    let done = false;
-    for (let s = 0; s < n && !done; s++) {
-      p.addScaledVector(a.v, dt / n);
-      for (const e of enemies) {
-        if (e.state === 'dead') continue;
-        const gy = e.root.position.y;
-        if (Math.hypot(p.x - e.x, p.z - e.z) < e.def.rad && p.y > gy && p.y < gy + e.def.height) {
-          const head = p.y > gy + e.def.height * 0.8,
-            l = Math.hypot(a.v.x, a.v.z) || 1;
-          damage(e, a.dmg * (head ? 2 : 1), a.v.x / l, a.v.z / l, head);
-          stopArrow(a, i, false);
-          done = true;
-          break;
-        }
-      }
-      if (done) break;
-      for (const d of deer) {
-        if (d.dead) continue;
-        const gy = H(d.x, d.z);
-        if (Math.hypot(p.x - d.x, p.z - d.z) < 0.65 && p.y > gy && p.y < gy + 1.7) {
-          hurtDeer(d, a.dmg);
-          stopArrow(a, i, false);
-          done = true;
-          break;
-        }
-      }
-      if (done) break;
-      const list = colliders.get(Math.floor(p.x / 6) + ',' + Math.floor(p.z / 6));
-      const wood = list?.some((c) => c.r && Math.hypot(p.x - c.x, p.z - c.z) < c.r * 0.75 && p.y < H(c.x, c.z) + 5);
-      if (wood || p.y < groundAt(p.x, p.z) + 0.02 || onCliff(p.x, p.z)) {
-        sfx('thud');
-        stopArrow(a, i, true);
-        done = true;
-      }
-    }
-    if (!done && !a.stuck) a.mesh.quaternion.setFromUnitVectors(UP, dir.copy(a.v).normalize());
-  }
 }
 
 /* ---------- animation ---------- */
@@ -588,6 +524,8 @@ function animate(e, dt, t) {
     }
     e.g.position.z = e.lunge * 1.1 - windK * 0.15;
     e.g.position.y = e.speed > 3 ? Math.abs(Math.sin(e.step)) * 0.09 : 0;
+    e.g.rotation.x = (e.tip || 0) * 0.5;
+    e.g.rotation.z = e.roll || 0;
   } else if (L.legL) {
     L.legL.rotation.x = s * amp;
     L.legR.rotation.x = -s * amp;
@@ -597,8 +535,11 @@ function animate(e, dt, t) {
     L.armR.rotation.x = reach + raise - Math.sin(e.step * 0.5) * 0.16;
     L.head.rotation.z = Math.sin(t * 1.3 + e.z) * 0.13;
     L.head.rotation.x = 0.08 + Math.sin(t * 2.1 + e.x) * 0.06;
-    e.g.rotation.x = e.stagger > 0 ? -0.18 : 0.07 + (e.speed > 3.5 ? 0.18 : 0);
-    e.g.rotation.z = s * amp * 0.09;
+    e.g.rotation.x = (e.stagger > 0 ? (uDetail.value > 0.5 ? -0.05 : -0.18) : 0.07 + (e.speed > 3.5 ? 0.18 : 0)) + (e.tip || 0);
+    e.g.rotation.z = s * amp * 0.09 + (e.roll || 0);
+    // the arms are thrown about by the blow
+    L.armL.rotation.x += (e.tip || 0) * 2.2;
+    L.armR.rotation.x += (e.tip || 0) * 1.6;
     e.g.position.y = Math.abs(s) * amp * 0.07;
   }
 }
@@ -614,7 +555,7 @@ export function updateEnemies(dt, t) {
       e.t += dt;
       const fall = Math.min(1, e.t * 2.6);
       if (e.def.model === 'wolf') e.g.rotation.z = fall * 1.5;
-      else e.g.rotation.x = -fall * 1.52;
+      else e.g.rotation.x = (e.fallDir || -1) * fall * 1.52;
       e.g.position.y = fall * 0.16 - Math.max(0, e.t - (e.loot ? 40 : 4)) * 0.25;
       if (e.loot && dist < 2.3) collect(e);
       else if (e.loot && e.t < 40 && Math.random() < dt * 1.4) burst(e.x, e.root.position.y + 0.3, e.z, M.ember, 1, 0.45);
@@ -626,34 +567,7 @@ export function updateEnemies(dt, t) {
       continue;
     }
     think(e, dt);
-    // knockback eases out
-    if (Math.abs(e.kx) + Math.abs(e.kz) > 0.05) {
-      const p = { x: e.x + e.kx * dt, z: e.z + e.kz * dt };
-      if (walkable(p.x, p.z, e.x, e.z)) {
-        collideCircle(p, e.def.rad, !G.doorOpen);
-        e.x = p.x;
-        e.z = p.z;
-      }
-      const k = Math.exp(-dt * 8);
-      e.kx *= k;
-      e.kz *= k;
-    }
-    // personal space: the crowd spreads instead of stacking into one body
-    for (const o of enemies) {
-      if (o === e || o.state === 'dead') continue;
-      const dx = e.x - o.x,
-        dz = e.z - o.z,
-        d = Math.hypot(dx, dz),
-        m = e.def.rad + o.def.rad;
-      if (d < m && d > 1e-4) {
-        e.x += (dx / d) * (m - d) * 0.5;
-        e.z += (dz / d) * (m - d) * 0.5;
-      }
-    }
-    if (dist < e.def.rad + 0.3 && dist > 1e-4) {
-      e.x = player.x + ((e.x - player.x) / dist) * (e.def.rad + 0.3);
-      e.z = player.z + ((e.z - player.z) / dist) * (e.def.rad + 0.3);
-    }
+    separate(e, enemies, player);
     for (const o of placedObjects)
       if (o.p.id === 'spikes' && Math.hypot(o.p.x - e.x, o.p.z - e.z) < 1.05) {
         o.tick = (o.tick || 0) + dt;
@@ -671,6 +585,12 @@ export function updateEnemies(dt, t) {
     e.root.rotation.y = e.yaw;
     e.root.visible = dist < 110;
     animate(e, dt, t);
+    // running feet kick up dust on earth and splash in the shallows
+    e.stride = (e.stride || 0) + e.speed * dt;
+    if (e.stride > 1.3) {
+      e.stride = 0;
+      if (dist < 30 && e.speed > 1) footfall(e.x, e.z, 0.8);
+    }
   }
   for (const d of deer) {
     if (d.dead && d.loot && Math.hypot(player.x - d.x, player.z - d.z) < 2.3) collect(d);
@@ -680,7 +600,6 @@ export function updateEnemies(dt, t) {
       d.loot = null;
     }
   }
-  updateArrows(dt);
   updateTargetBar(dt);
   groanT -= dt;
   if (groanT < 0) {
@@ -708,3 +627,5 @@ function updateTargetBar(dt) {
 export function resetSiege() {
   siege.doorHp = 100;
 }
+
+setArrowTargets({ enemies, damage, hurtDeer });

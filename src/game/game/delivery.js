@@ -5,7 +5,7 @@ import { rosa, placeRosa } from '../world/rosa.js';
 import { player, save } from './state.js';
 import { sfx } from './audio.js';
 import { toast } from './ui.js';
-import { near } from './physics.js';
+import { near } from '../physics/collision.js';
 
 let engineTimer = 0;
 

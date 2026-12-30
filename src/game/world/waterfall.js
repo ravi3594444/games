@@ -1,3 +1,4 @@
+import { wind } from './wind.js';
 import * as THREE from 'three';
 import { clamp, lerp, R, fbm } from '../core/helpers.js';
 import { FALL, cliffTop } from './land.js';
@@ -119,7 +120,11 @@ function updateSpray(t) {
   for (const s of spray) {
     const u = s.userData,
       k = (t * u.sp + u.ph) % 1;
-    s.position.set(u.x + (u.x - FALL.x) * k * 0.8, 0.2 + Math.sin(k * 2.6) * u.sz * 0.7, u.z + k * 2.2);
+    s.position.set(
+      u.x + (u.x - FALL.x) * k * 0.8 + wind.x * wind.strength * k * k * 1.4,
+      0.2 + Math.sin(k * 2.6) * u.sz * 0.7,
+      u.z + k * 2.2 + wind.z * wind.strength * k * k * 1.4,
+    );
     const sz = u.sz * (0.5 + k);
     s.scale.set(sz, sz * 0.8, 1);
     s.material.opacity = Math.sin(k * 3.14) * 0.55 * (0.15 + 0.85 * dayU.value);

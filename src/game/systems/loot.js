@@ -5,7 +5,7 @@ import { scene } from '../core/renderer.js';
 import { H } from '../world/land.js';
 import { addCollider } from '../world/forest.js';
 import { player, save } from '../game/state.js';
-import { walkable } from '../game/physics.js';
+import { walkable } from '../physics/collision.js';
 import { sfx } from '../game/audio.js';
 import { toast } from '../game/ui.js';
 import { roll, listLoot } from '../content/items.js';

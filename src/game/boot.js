@@ -3,6 +3,10 @@ import { G } from './core/G.js';
 import { $ } from './core/helpers.js';
 import { canvas } from './core/renderer.js';
 import './render/fog.js';
+import { buildContact } from './world/contact.js';
+import { initParticles, warmParticles, splash, dust } from './physics/particles.js';
+import { falling } from './physics/trees.js';
+import { uBend } from './physics/bend.js';
 import { EYE_START } from './world/land.js';
 import { NOISE, initNoise, makeTextures } from './render/textures.js';
 import { skyU, makeEnv } from './world/sky.js';
@@ -19,7 +23,8 @@ import { buildRosa, rosa } from './world/rosa.js';
 import { buildWildlife, deer } from './world/wildlife.js';
 import { H } from './world/land.js';
 import { camps, lootMarks } from './systems/loot.js';
-import { resize, render } from './render/post.js';
+import { resize, render, quality, MODES, cycleQuality } from './render/post.js';
+import { initStats, stats, statsFrame } from './render/stats.js';
 import { loadSave, save, player } from './game/state.js';
 import { loadAssets, assets } from './systems/assets.js';
 import { scene } from './core/renderer.js';
@@ -28,7 +33,7 @@ import { buildLoot } from './systems/loot.js';
 import { fetchCloudSave, fetchLeaderboard, flushCloudSave } from './systems/cloud.js';
 import { rollTasks } from './systems/progression.js';
 import { spawn, clearEnemies } from './systems/enemies.js';
-import { groundAt } from './game/physics.js';
+import { groundAt } from './physics/collision.js';
 import { finishSite, placeObject } from './game/build.js';
 import { buildPageProps, updatePageProps } from './game/interact.js';
 import { initInput } from './game/input.js';
@@ -106,6 +111,8 @@ export async function boot() {
   buildPageProps();
   buildTools();
   buildWildlife();
+  initParticles();
+  buildContact(); // before restore(), so mined boulders can hide their patch
   restore(await cloud);
   buildLoot();
   refreshTools();
@@ -131,6 +138,7 @@ export async function boot() {
   updateTreeLOD(EYE_START.x, EYE_START.z);
   updatePageProps();
   initInput();
+  initStats(() => `${MODES[quality.mode]}${quality.mode ? '' : ' → ' + MODES[quality.level + 1]}  F3 hides`);
   setLight(17.6);
   // draw once with the hidden actors shown, so their shaders do not compile mid-game
   tick(0.016);
@@ -143,7 +151,9 @@ export async function boot() {
     scene.add(m);
     return m;
   });
+  warmParticles(true);
   render(true);
+  warmParticles(false);
   props.forEach((m) => scene.remove(m));
   clearEnemies();
   truck.visible = rosa.visible = false;
@@ -153,7 +163,7 @@ export async function boot() {
   $('title').style.display = 'block';
   startLoop();
   if (new URLSearchParams(location.search).has('debug')) {
-    window.__tarn = { G, player, debug, tick, render, spawn, enemies, survivalMenu, closeModal, startPlay, give, setTool, refreshTools, groundAt, place: placeObject, deer, camps, marks: lootMarks, rosa, H, cabin: cabinWorld };
+    window.__tarn = { G, player, debug, tick, render, spawn, enemies, survivalMenu, closeModal, startPlay, give, setTool, refreshTools, groundAt, place: placeObject, deer, camps, marks: lootMarks, rosa, H, cabin: cabinWorld, stats, statsFrame, quality, cycleQuality, trees, falling, uBend, splash, dust };
   }
   addEventListener('pagehide', () => G.mode === 'play' && flushCloudSave());
   showLeaderboard();

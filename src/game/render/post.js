@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { clamp } from '../core/helpers.js';
-import { renderer, scene, camera } from '../core/renderer.js';
+import { renderer, scene, camera, uDetail } from '../core/renderer.js';
 import { reflRT, renderReflection } from '../world/water.js';
 import { sun } from '../world/sky.js';
 import { setReflectionLOD } from '../world/forest.js';
+import { statsBegin, statsEnd } from './stats.js';
 
 /* ===================== 15. post: HDR, small bloom, ACES, sRGB ===================== */
 /*
@@ -11,9 +12,9 @@ import { setReflectionLOD } from '../world/forest.js';
  * for frame rate, dropping to Fast only if that is still not enough.
  */
 const PRESETS = [
-  { ratio: 1, samples: 2, shadow: 1024, refl: 0.35, reflEvery: 4, shadowEvery: 4, grass: 0.5, treeLod: 34, meadow: 46 },
-  { ratio: 1.25, samples: 2, shadow: 2048, refl: 0.5, reflEvery: 2, shadowEvery: 2, grass: 0.7, treeLod: 46, meadow: 58 },
-  { ratio: 2, samples: 4, shadow: 4096, refl: 0.6, reflEvery: 1, shadowEvery: 1, grass: 1, treeLod: 64, meadow: 68 },
+  { detail: 0, ratio: 1, samples: 2, shadow: 1024, refl: 0.35, reflEvery: 4, shadowEvery: 4, grass: 0.5, treeLod: 34, meadow: 46 },
+  { detail: 1, ratio: 1.25, samples: 2, shadow: 2048, refl: 0.5, reflEvery: 2, shadowEvery: 2, grass: 0.7, treeLod: 46, meadow: 58 },
+  { detail: 1, ratio: 2, samples: 4, shadow: 4096, refl: 0.6, reflEvery: 1, shadowEvery: 1, grass: 1, treeLod: 64, meadow: 68 },
 ];
 const MODES = ['Auto', 'Fast', 'Balanced', 'Sharp'];
 const SETTING = 'tarnhollow.gfx';
@@ -70,6 +71,7 @@ function resize() {
   const w = innerWidth,
     h = innerHeight,
     pr = Math.min(devicePixelRatio || 1, p.ratio) * quality.scale;
+  uDetail.value = p.detail;
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -179,6 +181,7 @@ function render(full = false) {
     resize();
     full = true;
   }
+  statsBegin();
   const p = quality.preset,
     n = frame++;
   // the reflection and the shadow map take turns, so no single frame pays for both
@@ -205,6 +208,7 @@ function render(full = false) {
   u.b2.value = rtC.texture;
   u.px.value.set(1 / rtMain.width, 1 / rtMain.height);
   pass(finalM, null);
+  statsEnd();
 }
 
 function blur(src, tmp) {
@@ -216,4 +220,4 @@ function blur(src, tmp) {
   pass(blurM, src);
 }
 
-export { quality, finalM, resize, render, adapt, cycleQuality };
+export { quality, MODES, finalM, resize, render, adapt, cycleQuality };

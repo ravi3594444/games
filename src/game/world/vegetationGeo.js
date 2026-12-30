@@ -280,11 +280,14 @@ function rockGeo(seed, detail) {
     const v = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize();
     planes.push([v, 0.72 + r() * 0.25]);
   }
-  const v = new THREE.Vector3();
+  const v = new THREE.Vector3(),
+    wear = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     for (const [n, d] of planes) {
       const e = v.dot(n) - d;
+      // close to the plane on either side: this vertex sits on or beside the rim of a cut face
+      wear[i] = Math.max(wear[i], 1 - Math.min(1, Math.abs(e) / 0.055));
       if (e > 0) v.addScaledVector(n, -e);
     }
     const f = 1 + (fbm(v.x * 2.2 + o, v.z * 2.2 + v.y * 1.7, 4) - 0.5) * 0.55;
@@ -321,6 +324,7 @@ function rockGeo(seed, detail) {
     else if (ax > az) uv.setXY(i, p.getZ(i) * 0.6, p.getY(i) * 0.6);
     else uv.setXY(i, p.getX(i) * 0.6, p.getY(i) * 0.6);
   }
+  g.setAttribute('aWear', new THREE.BufferAttribute(wear, 1));
   return g;
 }
 

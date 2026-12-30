@@ -1,4 +1,5 @@
 /* Tools in hand, and everything you gather with them: trees, stone, fish. */
+import { setContact } from '../world/contact.js';
 import * as THREE from 'three';
 import { G } from '../core/G.js';
 import { $ } from '../core/helpers.js';
@@ -10,7 +11,10 @@ import { boulders } from '../world/meadow.js';
 import { player, save } from './state.js';
 import { sfx } from './audio.js';
 import { toast } from './ui.js';
-import { motion } from './physics.js';
+import { motion } from '../physics/player.js';
+import { initDebris, burst } from '../physics/debris.js';
+import { splash } from '../physics/particles.js';
+import { startFall, onTreeFall } from '../physics/trees.js';
 import { addTrauma } from '../systems/fx.js';
 import { HOTBAR, SLOT_NAMES } from '../content/items.js';
 import { assets, icon } from '../systems/assets.js';
@@ -26,8 +30,6 @@ const hand = new THREE.Group(),
   toolMeshes = {};
 let bobber, line;
 const tip = new THREE.Vector3();
-const falling = [],
-  chips = [];
 
 export function buildTools() {
   camera.add(hand);
@@ -90,14 +92,7 @@ export function buildTools() {
   line.layers.set(1);
   scene.add(line);
 
-  const chipGeo = new THREE.BoxGeometry(0.07, 0.025, 0.04);
-  for (let i = 0; i < 80; i++) {
-    const m = new THREE.Mesh(chipGeo, M.end);
-    m.visible = false;
-    m.userData = { v: new THREE.Vector3(), life: 0 };
-    scene.add(m);
-    chips.push(m);
-  }
+  initDebris();
 
   HOTBAR.forEach((key, i) => {
     const btn = document.createElement('button');
@@ -179,17 +174,6 @@ export function nextTool(dir) {
   setTool(HOTBAR[(HOTBAR.indexOf(G.tool) + dir + HOTBAR.length) % HOTBAR.length]);
 }
 
-let nextChip = 0;
-export function burst(x, y, z, mat, count = 14, force = 1) {
-  for (let i = 0; i < count; i++) {
-    const m = chips[nextChip++ % chips.length];
-    m.material = mat;
-    m.position.set(x, y, z);
-    m.userData.v.set((Math.random() - 0.5) * 3 * force, (1 + Math.random() * 2.5) * force, (Math.random() - 0.5) * 3 * force);
-    m.userData.life = 1.1;
-    m.visible = true;
-  }
-}
 
 export function swingTool() {
   if (G.swing > 0 || G.tool === 'rod' || G.tool === 'bow') return;
@@ -307,6 +291,7 @@ export function removeBoulder(b, day) {
   b.alive = false;
   b.mesh.visible = false;
   b.col.r = 0;
+  setContact('boulder' + b.id, false);
   G.S.mined[b.id] = day;
 }
 export function restoreBoulder(b) {
@@ -314,6 +299,7 @@ export function restoreBoulder(b) {
   b.hp = 4;
   b.mesh.visible = true;
   b.mesh.scale.setScalar(b.s);
+  setContact('boulder' + b.id, true);
   b.col.r = b.s * 0.85;
   delete G.S.mined[b.id];
 }
@@ -380,7 +366,11 @@ function fell(t, fx, fz) {
   G.S.felled[t.id] = G.S.day;
   clearTree(t);
   const g = loneTree(t);
-  falling.push({ g, t, axis: new THREE.Vector3(fz, 0, -fx), a: 0, v: 0.12, n, fx, fz, rest: 0 });
+  // uphill the crown meets the ground sooner, downhill later
+  const reach = 8 * t.s,
+    rise = H(t.x + fx * reach, t.z + fz * reach) - H(t.x, t.z),
+    end = THREE.MathUtils.clamp(1.5 - Math.atan2(rise, reach), 1.05, 1.85);
+  startFall({ g, t, axis: new THREE.Vector3(fz, 0, -fx), n, fx, fz, end });
   scene.add(g);
   // the logs are yours from this moment, so saving or quitting mid-fall loses nothing
   G.S.inv.log += n;
@@ -408,6 +398,7 @@ export function doFish() {
     G.fishing = { x: w[0], z: w[1], px: player.x, pz: player.z, t: 0, bite: 3 + Math.random() * 7, bitten: false };
     bobber.visible = true;
     sfx('plop');
+    splash(w[0], w[1], 0.6);
     toast('Wait for the float to dip, then click again.', 3);
     return;
   }
@@ -416,6 +407,7 @@ export function doFish() {
     award('fish');
     toast('A fish! 🐟');
     sfx('splash');
+    splash(f.x, f.z, 1.2);
     save();
   } else toast('Nothing this time.', 1.5);
   G.S.energy = Math.max(0, G.S.energy - 2);
@@ -460,38 +452,6 @@ export function updateHarvest(dt, t) {
   }
   hand.visible = G.mode === 'play';
 
-  for (let i = falling.length - 1; i >= 0; i--) {
-    const f = falling[i];
-    if (f.a < 1.5) {
-      f.v += dt * (0.25 + Math.sin(f.a) * 1.8);
-      f.a = Math.min(1.5, f.a + f.v * dt);
-      f.g.quaternion.setFromAxisAngle(f.axis, -f.a);
-      if (f.a >= 1.5) {
-        sfx('thud');
-        for (let d = 2; d < 9; d += 2)
-          burst(f.t.x + f.fx * d * f.t.s, H(f.t.x + f.fx * d, f.t.z + f.fz * d) + 0.3, f.t.z + f.fz * d * f.t.s, M.bark, 6, 0.8);
-        if (Math.hypot(player.x - f.t.x, player.z - f.t.z) < 14) addTrauma(0.6);
-        toast(`Timber! +${f.n} logs`);
-      }
-    } else {
-      f.rest += dt;
-      if (f.rest > 0.9) {
-        scene.remove(f.g);
-        f.g.children.forEach((m) => m.dispose());
-        falling.splice(i, 1);
-      }
-    }
-  }
-  for (const c of chips) {
-    if (!c.visible) continue;
-    const u = c.userData;
-    u.v.y -= 9 * dt;
-    c.position.addScaledVector(u.v, dt);
-    c.rotation.x += dt * 8;
-    c.rotation.z += dt * 5;
-    u.life -= dt;
-    if (u.life < 0) c.visible = false;
-  }
   const f = G.fishing;
   line.visible = !!f;
   if (f) {
@@ -524,3 +484,17 @@ export function updateHarvest(dt, t) {
     if (Math.hypot(player.x - f.px, player.z - f.pz) > 1.5) stopFishing();
   }
 }
+
+onTreeFall({
+  impact(f) {
+    sfx('thud');
+    for (let d = 2; d < 9; d += 2)
+      burst(f.t.x + f.fx * d * f.t.s, H(f.t.x + f.fx * d, f.t.z + f.fz * d) + 0.3, f.t.z + f.fz * d * f.t.s, M.bark, 6, 0.8);
+    if (Math.hypot(player.x - f.t.x, player.z - f.t.z) < 14) addTrauma(0.6);
+    toast(`Timber! +${f.n} logs`);
+  },
+  gone(f) {
+    scene.remove(f.g);
+    f.g.children.forEach((m) => m.dispose());
+  },
+});

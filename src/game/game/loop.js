@@ -3,22 +3,31 @@ import * as THREE from 'three';
 import { G } from '../core/G.js';
 import { $, clamp, lerp, smooth } from '../core/helpers.js';
 import { EYE_START, H } from '../world/land.js';
-import { canvas, scene, camera, SUN, uTime } from '../core/renderer.js';
+import { canvas, scene, camera, SUN, uTime, uDetail } from '../core/renderer.js';
 import { skyU, sun, hemi } from '../world/sky.js';
 import { dayU, updateSpray } from '../world/waterfall.js';
 import { updateTreeLOD, updateShake } from '../world/forest.js';
 import { updateMeadow } from '../world/meadow.js';
-import { dynGlow, door, smoke } from '../world/cabin.js';
+import { dynGlow, door, smoke, setPorch } from '../world/cabin.js';
+import { showContact } from '../world/contact.js';
 import { wheelMesh } from '../world/structures.js';
 import { updateRosa } from '../world/rosa.js';
 import { updateWildlife } from '../world/wildlife.js';
 import { M } from '../render/builder.js';
+import { updateWind, wind } from '../world/wind.js';
 import { updateLights } from '../render/lights.js';
 import { finalM, render, adapt } from '../render/post.js';
+import { statsFrame } from '../render/stats.js';
 import { player, save } from './state.js';
 import { sfx, updateAmbient } from './audio.js';
 import { hud, showPrompt, touchDev } from './ui.js';
-import { movePlayer, motion, nearFire, groundAt } from './physics.js';
+import { motion } from '../physics/player.js';
+import { nearFire, groundAt } from '../physics/collision.js';
+import { stepPhysics, view } from '../physics/index.js';
+import { splash } from '../physics/particles.js';
+import { updateBend } from '../physics/bend.js';
+import { deer } from '../world/wildlife.js';
+import { enemies } from '../systems/enemies.js';
 import { updateGhost } from './build.js';
 import { updateHarvest, target } from './harvest.js';
 import { updateDelivery } from './delivery.js';
@@ -39,7 +48,8 @@ let smoothDt = 0,
   callT = 4,
   fov = 0;
 
-const torch = new THREE.PointLight(0xffd9b4, 0, 17, 1.35);
+// the lantern you carry: a warm, slightly unsteady flame
+const torch = new THREE.PointLight(0xffb873, 0, 19, 1.35);
 scene.add(torch);
 
 const lowSun = new THREE.Color(1, 0.44, 0.16),
@@ -66,7 +76,8 @@ export function setLight(hour) {
   // the sky seen through the cabin windows from indoors
   M.pane.emissive.copy(nightSky).lerp(daySky, day);
   dayU.value = day;
-  torch.intensity = G.mode === 'play' ? (1 - day) * 7 : 0;
+  torch.intensity = G.mode === 'play' ? (1 - day) * 8.5 * (1 + Math.sin(elapsed * 9.1) * 0.035 + Math.sin(elapsed * 23) * 0.02) : 0;
+  setPorch(day < 0.6);
   torch.position.set(camera.position.x, camera.position.y + 0.5, camera.position.z);
   skyU.uDay.value = day;
   scene.fog.far = lerp(0.12, 1, day);
@@ -106,7 +117,9 @@ function updateScenery(dt, t) {
   for (const s of smoke) {
     const u = s.userData,
       k = (t * 0.09 + u.ph) % 1;
-    s.position.set(u.x + k * k * 3.5 + Math.sin(k * 9 + t) * 0.2, u.y + k * 5, u.z + k * 1.2);
+    // smoke leaves the chimney upwards and leans further with the wind as it slows
+    const drift = k * k * 3.6 * wind.strength;
+    s.position.set(u.x + wind.x * drift + Math.sin(k * 9 + t) * 0.2, u.y + k * 5, u.z + wind.z * drift);
     s.scale.setScalar(0.45 + k * 2.4);
     s.material.opacity = Math.sin(Math.PI * Math.min(1, k * 1.3)) * 0.3 * (1 - k) * 1.6;
   }
@@ -126,6 +139,7 @@ function updateScenery(dt, t) {
 }
 
 const splashAt = (x, z) => {
+  splash(x, z, 1.3);
   if (Math.hypot(camera.position.x - x, camera.position.z - z) < 40) sfx('plop');
 };
 
@@ -144,7 +158,7 @@ function scenicCamera() {
 
 function playCamera() {
   const j = shake(elapsed);
-  camera.position.set(player.x, player.y + 1.68 + motion.bob - motion.dip - motion.crouch, player.z);
+  camera.position.set(view.x, view.y + 1.68 + motion.bob - motion.dip - motion.crouch, player.z);
   camera.rotation.set(player.pitch + j.pitch, player.yaw + j.yaw, j.roll, 'YXZ');
 }
 
@@ -170,10 +184,12 @@ export function tick(realDt) {
   frame++;
   G.idle += dt;
   uTime.value = elapsed;
+  updateWind(dt, elapsed);
   scene.fog.near = elapsed;
   const playing = G.mode === 'play';
   let cx = 2,
     cz = -25;
+  stepPhysics(dt, playing, keys, stick);
   if (!playing) {
     if (G.idle > 6) {
       G.orbitYaw *= 1 - dt * 0.15;
@@ -182,7 +198,6 @@ export function tick(realDt) {
     scenicCamera();
     setLight(17.6);
   } else {
-    movePlayer(dt, keys, stick);
     if (!G.modalOpen) {
       rollTasks();
       updateNeeds(dt);
@@ -212,6 +227,7 @@ export function tick(realDt) {
     }
   }
   updateFov(dt);
+  updateBend(player, enemies, deer, playing && uDetail.value > 0.5);
   updateDelivery(dt);
   updateScenery(dt, elapsed);
   updateHarvest(dt, elapsed);
@@ -230,6 +246,7 @@ export function tick(realDt) {
   if (frame % 6 === 1) updateTreeLOD(camera.position.x, camera.position.z);
   if (frame % 6 === 4) updateMeadow(camera.position.x, camera.position.z);
   followShadow(cx, cz);
+  showContact(uDetail.value > 0.5);
 }
 
 function screenshot() {
@@ -259,8 +276,10 @@ function frameStep(now) {
   // timer jitter so motion does not judder between slightly uneven frames
   const step = clamp(raw, 0, 0.05);
   smoothDt = !smoothDt || Math.abs(step - smoothDt) > 0.012 ? step : smoothDt + (step - smoothDt) * 0.15;
+  const t0 = performance.now();
   tick(smoothDt);
   render();
+  statsFrame(raw, performance.now() - t0);
   if (G.wantShot) screenshot();
   adapt(raw);
 }

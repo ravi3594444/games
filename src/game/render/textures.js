@@ -60,11 +60,21 @@ function initNoise() {
 }
 
 /* canvas textures */
-function canvasTex(w, h, draw, repeat = true) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  draw(c.getContext('2d'), w, h);
+// decided once at load: the Fast preset keeps the small textures and no relief
+const HIRES = localStorage.getItem('tarnhollow.gfx') !== '1';
+function canvasTex(w, h, draw, repeat = true, fine = null) {
+  const c = document.createElement('canvas'),
+    k = HIRES ? 2 : 1;
+  c.width = w * k;
+  c.height = h * k;
+  const ctx = c.getContext('2d');
+  ctx.scale(k, k);
+  draw(ctx, w, h);
+  // grain at the full resolution, the part you only see with your nose against it
+  if (HIRES && fine) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    fine(ctx, c.width, c.height);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = MAXA;
@@ -93,6 +103,22 @@ function lines(g, w, h, n, col, lw, len, vert) {
   }
 }
 const TX = {};
+const barkFine = (g, w, h) => {
+  lines(g, w, h, 260, () => rgb(8, 5, 3, 0.75), 3.5, 90, true);
+  lines(g, w, h, 900, () => rgb(172, 142, 112, 0.34), 1, 34, true);
+  lines(g, w, h, 1100, () => rgb(20, 12, 8, 0.6), 1.2, 9, false);
+  speck(g, w, h, 9000, () => (R() < 0.5 ? rgb(12, 8, 5, 0.45) : rgb(178, 160, 138, 0.3)), 1.5);
+};
+const woodFine = (g, w, h) => {
+  lines(g, w, h, 1500, () => (R() < 0.65 ? rgb(38, 20, 8, 0.4) : rgb(222, 184, 132, 0.22)), 0.6, 70, false);
+  lines(g, w, h, 70, () => rgb(16, 9, 4, 0.75), 1.4, 90, false);
+  speck(g, w, h, 8000, () => rgb(30, 16, 8, R() * 0.4), 1.2);
+};
+const stoneFine = (g, w, h) => {
+  speck(g, w, h, 14000, () => (R() < 0.55 ? rgb(22, 20, 18, 0.4) : rgb(226, 220, 208, 0.34)), 1.6);
+  lines(g, w, h, 110, () => rgb(18, 16, 14, 0.55), 0.7, 34, false);
+  lines(g, w, h, 80, () => rgb(232, 226, 214, 0.3), 0.7, 22, true);
+};
 function makeTextures() {
   TX.bark = canvasTex(256, 512, (g, w, h) => {
     g.fillStyle = '#3a281c';
@@ -100,7 +126,7 @@ function makeTextures() {
     lines(g, w, h, 900, () => (R() < 0.55 ? rgb(18, 11, 7, 0.8) : rgb(120, 92, 68, 0.55)), 5, 90, true);
     speck(g, w, h, 2500, () => rgb(150, 130, 105, R() * 0.35), 2);
     speck(g, w, h, 500, () => rgb(110, 125, 60, R() * 0.4), 5);
-  });
+  }, true, barkFine);
   const wood = (base, dark, light) => (g, w, h) => {
     g.fillStyle = base;
     g.fillRect(0, 0, w, h);
@@ -116,7 +142,7 @@ function makeTextures() {
       }
     }
   };
-  TX.log = canvasTex(512, 256, wood('#6e4a2c', rgb(40, 22, 10, 0.45), rgb(180, 135, 85, 0.3)));
+  TX.log = canvasTex(512, 256, wood('#6e4a2c', rgb(40, 22, 10, 0.45), rgb(180, 135, 85, 0.3)), true, woodFine);
   TX.plank = canvasTex(512, 512, (g, w, h) => {
     wood('#8a6440', rgb(52, 32, 16, 0.4), rgb(205, 165, 110, 0.3))(g, w, h);
     for (let y = 0; y < h; y += 64) {
@@ -134,7 +160,7 @@ function makeTextures() {
       g.fillStyle = rgb(R() * 60, R() * 30, 0, 0.14);
       g.fillRect(0, y, w, 64);
     }
-  });
+  }, true, woodFine);
   TX.end = canvasTex(
     256,
     256,
@@ -182,7 +208,7 @@ function makeTextures() {
     }
     speck(g, w, h, 5000, () => (R() < 0.5 ? rgb(30, 28, 26, 0.5) : rgb(210, 205, 195, 0.4)), 1.5);
     lines(g, w, h, 30, () => rgb(25, 22, 20, 0.6), 1, 60, false);
-  });
+  }, true, stoneFine);
   TX.shingle = canvasTex(512, 128, (g, w, h) => {
     g.fillStyle = '#463224';
     g.fillRect(0, 0, w, h);
@@ -364,4 +390,4 @@ function branchTexture() {
   });
 }
 
-export { NOISE, initNoise, canvasTex, rgb, TX, makeTextures, cutoutTexture, branchTexture };
+export { NOISE, initNoise, canvasTex, rgb, TX, makeTextures, cutoutTexture, branchTexture, HIRES };

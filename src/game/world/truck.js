@@ -5,6 +5,8 @@ import { scene } from '../core/renderer.js';
 import { TX } from '../render/textures.js';
 import { Builder, M } from '../render/builder.js';
 import { addCollider } from './forest.js';
+import { markEdges } from '../render/wear.js';
+import { contactPlane } from './contact.js';
 
 /* ===================== 13. the truck and the road side ===================== */
 const truck = new THREE.Group(),
@@ -39,6 +41,7 @@ function buildTruck() {
     g.translate(0, 0, -(d - 0.1) / 2);
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.4, uv.getY(i) * 0.4);
+    markEdges(g, w / 2, h / 2, d / 2);
     b.add(g, mat, x, y, z);
   };
   rbox(M.paint, 1.55, 0.85, 1.9, 1.55, 1.3, 0, 0.22); /* cab lower */
@@ -115,6 +118,9 @@ function buildTruck() {
   }
   cargo = new THREE.Group();
   truck.add(cargo);
+  const under = contactPlane(8.4, 3.8, 0.62);
+  under.position.y = 0.06;
+  truck.add(under);
   scene.add(truck);
   truck.visible = false;
   roadCurve = new THREE.CatmullRomCurve3(ROAD.map((p) => new THREE.Vector3(p[0], 0, p[1])));

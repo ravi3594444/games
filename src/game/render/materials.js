@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { uTime, uSunDir } from '../core/renderer.js';
+import { uTime, uSunDir, uDetail } from '../core/renderer.js';
 import { NOISE } from './textures.js';
+import { uWind } from '../world/wind.js';
+import { uBend } from '../physics/bend.js';
 
 /* ===================== 3. material patches ===================== */
 const LFB = (() => {
@@ -9,7 +11,68 @@ const LFB = (() => {
     j = s.indexOf('RE_Direct(', i);
   return s.slice(0, j) + 'sunVis=directLight.color;\n\t\t' + s.slice(j);
 })();
-function foliageMat(params, { wind = 0, sss = 1, cut = false, key = 'f' } = {}) {
+/*
+ * Plant motion, all in the vertex shader. Three layers, each with its own size, speed and direction:
+ *   gusts   ~18 m patches that travel with the wind, so you can watch one cross the meadow
+ *   eddies  ~4 m, faster, 35 degrees off the wind
+ *   flutter a fast shiver, different on every blade or branch
+ * The Fast preset (uDetail = 0) keeps only a single cheap sine.
+ */
+const SWAY = `
+uniform vec4 uBend[8];
+uniform float uTime, uDetail; uniform vec4 uWind; uniform sampler2D tWind;
+/* x: lean along the wind (about 0..2), y: flutter (-1..1) */
+vec2 windAt(vec3 ip, float phase){
+  if(uDetail<0.5) return vec2(uWind.z*(0.8+0.6*sin(uWind.w*0.5-dot(ip.xz,uWind.xy)*0.35)), 0.0);
+  float gust=texture2D(tWind,(ip.xz-uWind.xy*uWind.w)*0.0071).r;
+  vec2 side=mat2(0.82,0.57,-0.57,0.82)*uWind.xy;
+  float eddy=texture2D(tWind,(ip.xz-side*uWind.w*1.7)*0.031+0.37).a;
+  float lean=uWind.z*max(0.0, 0.25+(gust-0.3)*2.6+(eddy-0.5)*1.5);
+  float flut=sin(uTime*5.3+phase+ip.x*2.1)*0.6+sin(uTime*8.9+phase*1.7+ip.z*1.3)*0.4;
+  return vec2(lean, flut*(0.35+0.45*uWind.z));
+}
+/* the wind direction in this plant's own space: each instance is turned a different way */
+vec3 windLocal(mat4 mm){ return normalize(vec3(uWind.x,0.0,uWind.y)*mat3(mm)); }
+/* the whole tree leans with the square of the height; trunk and needles share this so they stay together */
+vec3 treeLean(vec3 p, vec3 lw, float lean){ float hh=max(p.y,0.0); return lw*(lean-0.4)*0.0021*hh*hh; }
+`;
+const PREAMBLE = `
+    mat4 mm=modelMatrix;
+    #ifdef USE_INSTANCING
+    mm=modelMatrix*instanceMatrix;
+    #endif
+    vec3 ip=mm[3].xyz;
+    vec3 lw=windLocal(mm);`;
+function windUniforms(s) {
+  s.uniforms.uTime = uTime;
+  s.uniforms.uWind = uWind;
+  s.uniforms.uDetail = uDetail;
+  s.uniforms.uBend = uBend;
+  s.uniforms.tWind = { value: NOISE };
+}
+/* bark has no foliage lighting, it only has to follow its needles */
+function swayTrunk(m) {
+  m.onBeforeCompile = (s) => {
+    windUniforms(s);
+    s.vertexShader =
+      'varying float vFoot;\n' +
+      SWAY +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+    vFoot=position.y;
+    {${PREAMBLE}
+    vec2 w=windAt(ip,0.0);
+    transformed+=treeLean(position,lw,w.x); }`,
+      );
+    s.fragmentShader =
+      'varying float vFoot;\n' +
+      s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb*=mix(0.4,1.0,smoothstep(0.1,1.1,vFoot));');
+  };
+  m.customProgramCacheKey = () => 'trunk';
+  return m;
+}
+function foliageMat(params, { wind = 0, sss = 1, cut = false, tree = false, key = 'f' } = {}) {
   const m = new THREE.MeshStandardMaterial(
     Object.assign({ side: THREE.DoubleSide, roughness: 0.78, metalness: 0, vertexColors: true }, params),
   );
@@ -18,21 +81,42 @@ function foliageMat(params, { wind = 0, sss = 1, cut = false, key = 'f' } = {}) 
     m.alphaToCoverage = true;
   }
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = uTime;
+    windUniforms(s);
     s.uniforms.uSunDirW = uSunDir;
-    s.vertexShader =
-      'uniform float uTime;\n' +
-      s.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-    { vec3 ip=modelMatrix[3].xyz;
-    #ifdef USE_INSTANCING
-    ip=instanceMatrix[3].xyz;
-    #endif
-    float sw=sin(uTime*1.3+ip.x*0.31+ip.z*0.23)+0.45*sin(uTime*2.9+ip.x*1.7+position.x*2.0)+0.5;
+    // grass and bushes: the root (height 0) never moves, the tip moves most and dips as it bends
+    const plant = `
+    vec2 w=windAt(ip+vec3(position.x,0.0,position.z)*0.8, position.x*9.0+position.z*7.0);
     float hh=max(position.y,0.0);
-    transformed.x+=sw*${wind.toFixed(5)}*hh*sqrt(hh); transformed.z+=sw*${(wind * 0.45).toFixed(5)}*hh*sqrt(hh); }`,
-      );
+    float k=${wind.toFixed(5)}*hh*sqrt(hh);
+    vec2 d=(lw.xz*w.x + vec2(-lw.z,lw.x)*w.y*0.45)*k;
+    transformed.xz+=d;
+    transformed.y-=min(dot(d,d)/max(hh,0.08)*0.5, hh*0.3);
+    /* step aside: bend away from whoever is walking through, roots staying put */
+    if(uDetail>0.5){
+      vec2 wp=(mm*vec4(position,1.0)).xz, push=vec2(0.0);
+      for(int i=0;i<8;i++){
+        if(uBend[i].z<=0.0) continue;
+        vec2 away=wp-uBend[i].xy; float dd=length(away);
+        push+=away/max(dd,0.08)*max(0.0,1.0-dd/uBend[i].z)*uBend[i].w;
+      }
+      float amt=min(length(push),1.0);
+      if(amt>0.0){
+        vec3 lp=vec3(push.x,0.0,push.y)*mat3(mm)/dot(mm[0].xyz,mm[0].xyz);
+        float reach=min(hh,1.2);
+        transformed.xz+=lp.xz*reach*0.95;
+        transformed.y-=amt*reach*0.5;
+      }
+    }`;
+    // trees: the trunk line leans, branches bob and twist more the further out they reach
+    const branches = `
+    vec2 w=windAt(ip, position.y*1.7+atan(position.z,position.x+0.001)*3.0);
+    float r=length(position.xz);
+    transformed+=treeLean(position,lw,w.x);
+    transformed.y+=r*r*0.022*w.y*uWind.z;
+    transformed.xz+=vec2(-position.z,position.x)*0.014*w.y*r;`;
+    s.vertexShader =
+      SWAY +
+      s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n    {${PREAMBLE}${tree ? branches : plant} }`);
     let f = 'uniform vec3 uSunDirW;\n' + s.fragmentShader;
     f = f
       .replace('void main() {', 'void main() {\n vec3 sunVis=vec3(0.0);')
@@ -56,18 +140,19 @@ function foliageMat(params, { wind = 0, sss = 1, cut = false, key = 'f' } = {}) 
       );
     s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => key + wind + '_' + sss + cut;
+  m.customProgramCacheKey = () => key + wind + '_' + sss + cut + tree;
   return m;
 }
 function terrainMat() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (s) => {
     s.uniforms.tN = { value: NOISE };
+    s.uniforms.uDetail = uDetail;
     s.vertexShader =
       'attribute float aShade; attribute float aPath; varying vec3 vW; varying vec3 vNw; varying float vShade; varying float vPath;\n' +
       s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW=position; vNw=normal; vShade=aShade; vPath=aPath;');
     s.fragmentShader =
-      `uniform sampler2D tN; varying vec3 vW; varying vec3 vNw; varying float vShade; varying float vPath;
+      `uniform sampler2D tN; uniform float uDetail; varying vec3 vW; varying vec3 vNw; varying float vShade; varying float vPath;
     vec4 tri(vec3 p,vec3 w,float sc){return texture2D(tN,p.xz*sc)*w.y+texture2D(tN,p.xy*sc+0.37)*w.z+texture2D(tN,p.zy*sc+0.71)*w.x;}
     ` +
       s.fragmentShader
@@ -98,6 +183,16 @@ function terrainMat() {
     float wet=1.0-smoothstep(0.12,0.75,vW.y+(fin.r-0.5)*0.35);
     vec4 peb=tri(vW,tw,1.3);
     col=mix(col,vec3(0.02,0.019,0.017)*(0.3+2.4*smoothstep(0.35,0.75,peb.r)),wet);
+    /* close up: soil grain, grit and small stones, fading out before it can shimmer */
+    float nearK=(1.0-smoothstep(6.0,26.0,camD))*uDetail*(1.0-snow);
+    if(nearK>0.001){
+      vec4 d1=tri(vW,tw,1.7), d2=tri(vW,tw,5.3);
+      col*=1.0+((d1.r-0.5)*1.1+(d2.a-0.5)*0.9)*nearK;
+      float bare=max(clamp(vPath,0.0,1.0),rk);
+      float pebble=smoothstep(0.64,0.74,d1.a)*(0.3+0.7*bare);
+      col=mix(col,col*1.9+vec3(0.012,0.01,0.008),pebble*nearK);
+      col*=1.0-smoothstep(0.62,0.74,texture2D(tN,vW.xz*1.7+vec2(0.031,0.027)).a)*(0.3+0.7*bare)*nearK*0.4*(1.0-pebble);
+    }
     diffuseColor.rgb=col;
     `,
         )
@@ -112,6 +207,11 @@ function terrainMat() {
       vec3 bump=vec3(g1.x*0.5+g2.x*0.55+g3.x*0.6,0.0,g1.y*0.5+g2.y*0.55+g3.y*0.6)*k*tw.y;
       bump+=vec3(0.0,(sx.b-0.5)*2.4+(fx.b-0.5)*1.4,(sx.g-0.5)*2.4+(fx.g-0.5)*1.4)*tw.x*k;
       bump+=vec3((sz.g-0.5)*2.4+(fz.g-0.5)*1.4,(sz.b-0.5)*2.4+(fz.b-0.5)*1.4,0.0)*tw.z*k;
+      float nk=(1.0-smoothstep(6.0,22.0,distance(cameraPosition,vW)))*uDetail*(1.0-snow);
+      if(nk>0.001){
+        vec2 h1=(texture2D(tN,vW.xz*1.7).gb-0.5)*2.0, h2=(texture2D(tN,vW.xz*5.3).gb-0.5)*2.0;
+        bump+=vec3(h1.x+h2.x*0.7,0.0,h1.y+h2.y*0.7)*nk*0.55*tw.y;
+      }
       vec3 nw=normalize(Ng-bump*0.75);
       normal=normalize((viewMatrix*vec4(nw,0.0)).xyz); }`,
         )
@@ -124,4 +224,4 @@ function terrainMat() {
   return m;
 }
 
-export { foliageMat, terrainMat };
+export { foliageMat, swayTrunk, terrainMat };

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { vnoise } from '../core/helpers.js';
-import { TX } from './textures.js';
+import { TX, HIRES } from './textures.js';
+import { markEdges, edgeWear } from './wear.js';
 
 /* ===================== 7. geometry builder ===================== */
 class Builder {
@@ -36,6 +37,7 @@ class Builder {
         const i = f * 4 + v;
         uv.setXY(i, uv.getX(i) * dim[f][0] * uvs, uv.getY(i) * dim[f][1] * uvs);
       }
+    markEdges(g, w / 2, h / 2, d / 2);
     return this.add(g, mat, x, y, z, rx, ry, rz);
   }
   cyl(mat, r1, r2, h, x, y, z, rx = 0, ry = 0, rz = 0, seg = 12) {
@@ -71,12 +73,19 @@ class Builder {
       for (const g of list) n += g.attributes.position.count;
       const P = new Float32Array(n * 3),
         N = new Float32Array(n * 3),
-        U = new Float32Array(n * 2);
+        U = new Float32Array(n * 2),
+        EP = new Float32Array(n * 3),
+        EH = new Float32Array(n * 3);
+      const worn = list.some((g) => g.attributes.aEdgeH);
       let o = 0;
       for (const g of list) {
         P.set(g.attributes.position.array, o * 3);
         N.set(g.attributes.normal.array, o * 3);
         if (g.attributes.uv) U.set(g.attributes.uv.array, o * 2);
+        if (g.attributes.aEdgeH) {
+          EP.set(g.attributes.aEdgeP.array, o * 3);
+          EH.set(g.attributes.aEdgeH.array, o * 3);
+        }
         o += g.attributes.position.count;
         g.dispose();
       }
@@ -84,6 +93,10 @@ class Builder {
       m.setAttribute('position', new THREE.BufferAttribute(P, 3));
       m.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       m.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      if (worn) {
+        m.setAttribute('aEdgeP', new THREE.BufferAttribute(EP, 3));
+        m.setAttribute('aEdgeH', new THREE.BufferAttribute(EH, 3));
+      }
       const mesh = new THREE.Mesh(m, mat);
       mesh.castShadow = cast && !(mat.emissiveIntensity > 1 && mat.emissive.r > 0);
       mesh.receiveShadow = receive;
@@ -120,6 +133,15 @@ function makeMats() {
   M.berry = s({ color: 0xa3142a, roughness: 0.25 });
   M.mush = s({ color: 0xb54a1e, roughness: 0.55 });
   M.stem = s({ color: 0xd8ccae });
+  for (const mat of [M.log, M.plank, M.trim, M.stone, M.stoneD, M.metal, M.steel]) edgeWear(mat);
+  edgeWear(M.paint, { paint: true });
+  // relief from the same pictures, so bark, grain and stone catch the low sun and the lantern
+  if (HIRES) {
+    for (const [mat, depth] of [[M.bark, 4], [M.log, 2.2], [M.trim, 2.2], [M.plank, 2], [M.stone, 3.2], [M.stoneD, 3.2], [M.shingle, 2.5]]) {
+      mat.bumpMap = mat.map;
+      mat.bumpScale = depth;
+    }
+  }
 }
 
 export { Builder, M, makeMats };

@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { renderer, scene, uTime, uSunDir } from '../core/renderer.js';
+import { mistDrift } from './wind.js';
 
 /* ===================== 4. sky and lights ===================== */
-const skyU = { uSunDir, uDay: { value: 1 }, uTime, tN: { value: null } };
+const skyU = { uSunDir, uDay: { value: 1 }, uTime, tN: { value: null }, uDrift: { value: mistDrift } };
 const skyMat = new THREE.ShaderMaterial({
   uniforms: skyU,
   side: THREE.BackSide,
   depthWrite: false,
   fog: false,
   vertexShader: `varying vec3 vD; void main(){vD=position; vec4 p=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.0); gl_Position=p.xyww;}`,
-  fragmentShader: `uniform vec3 uSunDir; uniform float uDay,uTime; uniform sampler2D tN; varying vec3 vD;
+  fragmentShader: `uniform vec3 uSunDir; uniform float uDay,uTime; uniform vec2 uDrift; uniform sampler2D tN; varying vec3 vD;
 void main(){
  vec3 d=normalize(vD); float y=max(d.y,0.0);
  float sa=max(dot(d,uSunDir),0.0); float side=max(dot(normalize(d.xz+1e-5),normalize(uSunDir.xz)),0.0);
@@ -17,9 +18,9 @@ void main(){
  vec3 col=mix(hor,vec3(0.22,0.36,0.62),smoothstep(0.02,0.34,y));
  col=mix(col,vec3(0.05,0.11,0.29),smoothstep(0.3,0.95,y));
  vec2 uv=d.xz/(y+0.16);
- float n=texture2D(tN,uv*0.11+vec2(uTime*0.0016,0.0)).r*0.62+texture2D(tN,uv*vec2(0.27,0.41)+vec2(uTime*0.003,0.3)).a*0.3+texture2D(tN,uv*1.1).r*0.08;
+ float n=texture2D(tN,uv*0.11-uDrift*0.0024).r*0.62+texture2D(tN,uv*vec2(0.27,0.41)+vec2(0.0,0.3)-uDrift*0.0044).a*0.3+texture2D(tN,uv*1.1).r*0.08;
  float cl=smoothstep(0.5,0.73,n)*smoothstep(0.015,0.12,y);
- float n2=texture2D(tN,(uv+normalize(uSunDir.xz)*0.12)*0.11+vec2(uTime*0.0016,0.0)).r;
+ float n2=texture2D(tN,(uv+normalize(uSunDir.xz)*0.12)*0.11-uDrift*0.0024).r;
  float lit=clamp((n-n2*0.62-0.17)*2.6+pow(sa,3.0)*0.5,0.0,1.0);
  vec3 cc=mix(vec3(0.2,0.2,0.34),mix(vec3(0.95,0.55,0.45),vec3(1.45,0.86,0.42),side),lit);
  col=mix(col,cc,cl*0.92);

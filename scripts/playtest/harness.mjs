@@ -21,14 +21,24 @@ async function executable() {
   return sparticuz.executablePath();
 }
 
-export async function open(w=800,h=450) {
-  const browser = await chromium.launch({ executablePath: await executable(), headless: true, args: ['--no-sandbox','--no-zygote','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--enable-webgl','--disable-dev-shm-usage'] });
+export async function open(w=Number(process.env.VW)||800,h=Number(process.env.VH)||450) {
+  const browser = await chromium.launch({ executablePath: await executable(), headless: true, args: ['--no-sandbox','--no-zygote','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--enable-webgl','--disable-dev-shm-usage','--disable-gpu-watchdog'] });
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   const errors = [];
   page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(m.type()+': '+m.text().slice(0,400)));
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.stack));
   page.setDefaultTimeout(150000);
   await page.addInitScript(() => localStorage.setItem('tarnhollow.gfx', '1'));
+  // headless Chromium has no sound device, and its stand-in grows memory without limit
+  await page.addInitScript(() => (window.AudioContext = window.webkitAudioContext = undefined));
+  // CSS animations over seconds-long software frames pile up compositor memory until the tab is killed
+  await page.addInitScript(() =>
+    addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;backdrop-filter:none!important}';
+      document.head.appendChild(style);
+    }),
+  );
   await page.goto(BASE + '/?debug');
   return { browser, page, errors };
 }
