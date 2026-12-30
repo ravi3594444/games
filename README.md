@@ -1,57 +1,43 @@
 # Tarn Hollow
 
-A first-person woodcutting and survival game in a procedurally built mountain valley. three.js, React and Vite. No image, model or audio files: everything is generated in code. The build is one self-contained `dist/index.html` that works offline.
+First-person survival in a mountain valley: gather, craft, build, hunt, trade, and hold the homestead
+when the Hollowed come. three.js inside Next.js, PostgreSQL (Drizzle) for cloud saves.
 
-```bash
-npm install
-npm run dev     # play locally
-npm run build   # produces dist/index.html
-```
+**Start here if you are continuing the work: [HANDOFF.md](HANDOFF.md).**
 
-## Controls
+## Play
+
+- **Day:** fell trees, break boulders, forage, fish, hunt deer, search abandoned camps, chase supply drops.
+- **Night:** walkers, runners and wolves. Every third night a horde, with brutes.
+- **Week:** load Rosa's truck, pay the 900 debt, rebuild the sawmill, find your father's four pages.
+
 | Key | Action |
 |---|---|
-| WASD / arrows, Shift, Space | walk, run, jump |
-| Mouse, click (hold) | look, use the tool |
+| WASD, Shift, Space | walk, run, jump |
+| Z | sneak (backstabs do triple damage) |
+| Mouse, click / hold | look, strike, shoot |
+| 1–6, wheel | axe, pickaxe, weapon, bow or rifle, rod, hands |
 | E | interact |
-| 1 2 3 4, wheel | axe, pickaxe, hands, fishing rod |
-| C / B / J | craft and eat / build / journal |
-| R / X | turn a placement / cancel it, or take down a placed piece |
-| V | back to the scenic camera |
-| G | graphics: Auto, Fast, Balanced, Sharp |
-| M / K / H | mute / screenshot / hide interface |
+| Q / F | bandage / eat |
+| Tab or I, C, B, T, J | backpack, craft, build, tasks, journal |
+| R / X | turn a placement / cancel or take down |
+| M / N | map / mute |
+| V / G / K / H | scenic view, graphics, screenshot, hide interface |
 
-Touch screens get a stick and buttons.
+Touch devices get a stick and buttons.
 
-## Layout
-| Folder in `src/engine` | Contents |
-|---|---|
-| `core` | renderer, helpers, shared state |
-| `render` | textures, materials, fog, mesh builder, light pool, post-processing and quality |
-| `world` | land, water, forest, meadow, cabin, truck, buildings, Rosa, wildlife |
-| `game` | movement, tools, building, interactions, delivery, interface, input, sound, frame loop |
+## Develop
 
-`boot.js` builds the world. `src/App.tsx` holds the interface markup.
+```bash
+npx drizzle-kit push
+npm run dev
+```
 
-World units are metres, water is at y = 0 and the start view looks toward −z. Layout constants are in `world/land.js`; gather spots are in `world/spots.js`.
+## API
 
-## Keeping it fast
-- The terrain is split into tiles, so what is behind you is skipped, and only the valley floor is full detail.
-- Shadows and the lake reflection are redrawn in turns, not every frame. The reflection is skipped when no water is in view.
-- All lamps and fires share a pool of four lights, so placing one never recompiles shaders.
-- The whole meadow is grown during loading, so walking never builds geometry.
-- **Auto** graphics lowers the resolution when frames take too long and raises it again when there is room.
-
-When you add things: don't add `PointLight`s (use `addEmitter` in `render/lights.js`), don't create geometry inside the frame loop, and give small details `layers.set(1)` to keep them out of the reflection.
-
-## Testing status
-Checked in headless Chromium with software rendering: screenshots of the world and its objects, a scripted run through chopping, mining, foraging, sleeping, crafting, trading, the four big projects, placing and removing pieces, fishing, the ending and save/restore, and a 26-day random soak with no errors.
-
-**Not checked:** frame rate on real graphics hardware, sound by ear, mouse-look feel, and real touch devices.
-
-From the start view, compared with the first single-file version: about 58% fewer triangles and 47% fewer draw calls per frame on the Balanced preset.
-
-## Known limits
-- No hunting, combat, weather or seasons.
-- No free-form wall and floor building.
-- Trees and deer do not collide with each other perfectly: a deer may brush through branches.
+| Route | Method | Purpose |
+|---|---|---|
+| `/api/save?id=` | GET, DELETE | load or remove a cloud save |
+| `/api/save` | PUT `{ id, data }` | upsert a save (120 KB limit) |
+| `/api/leaderboard` | GET | top ten: name, day, level, kills |
+| `/api/health` | GET | database check |
